@@ -7,6 +7,9 @@ typedef struct
 {
     wchar_t *key;
     wchar_t *value;
+
+    int valueStartIndex;
+    int valueEndIndex;
 } IniEntry;
 
 typedef struct
@@ -15,6 +18,8 @@ typedef struct
     IniEntry *iniEntries;
 
     int numberOfEntries;
+
+    int sectionDeclareEndIndex;
 } IniSection;
 
 typedef struct

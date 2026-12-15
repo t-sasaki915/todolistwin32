@@ -61,5 +61,7 @@
 #define IDS_INI_ERROR_READ_MSG                    6023
 #define IDS_FAILED_TO_CREATE_FONT_MSG             6024
 #define IDS_INI_ERROR_WRITE_MSG                   6025
+#define IDS_FAILED_TO_LOAD_DLL_MSG                6026
+#define IDS_DLL_ERROR_TITLE                       6027
 
 #endif

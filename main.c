@@ -958,6 +958,48 @@ Failed:
     }
 }
 
+BOOL SetDpiAwareness(void)
+{
+    HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    if (user32 == NULL)
+    {
+        MessageBoxUsingResourceString(
+            g_hInstance,
+            NULL,
+            MB_ICONERROR | MB_OK,
+            IDS_DLL_ERROR_TITLE,
+            IDS_FAILED_TO_LOAD_DLL_MSG,
+            L"user32.dll",
+            GetLastError()
+        );
+
+        return FALSE;
+    }
+
+    FARPROC setProcessDpiAwarenessContextPtr = GetProcAddress(user32, "SetProcessDpiAwarenessContext");
+    if (setProcessDpiAwarenessContextPtr != NULL)
+    {
+        typedef UINT(WINAPI *PSET_PROCESS_DPI_AWARENESS_CONTEXT)(void *);
+
+        union FarProcCaster
+        {
+            FARPROC proc;
+            PSET_PROCESS_DPI_AWARENESS_CONTEXT func;
+        };
+
+        union FarProcCaster caster;
+        caster.proc = setProcessDpiAwarenessContextPtr;
+
+        caster.func((void *) -4); // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+    }
+    else
+    {
+        SetProcessDPIAware();
+    }
+
+    return TRUE;
+}
+
 int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nShowCmd)
 {
     (void) hPrevInstance;
@@ -966,7 +1008,10 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int n
 
     g_hInstance = hInstance;
 
-    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    if (!SetDpiAwareness())
+    {
+        return 1;
+    }
 
     InitialiseTextListClass(hInstance);
 

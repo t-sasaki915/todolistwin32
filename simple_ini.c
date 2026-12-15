@@ -1,5 +1,6 @@
 #include "simple_ini.h"
 
+#include <stdio.h>
 #include <windows.h>
 #include <wchar.h>
 
@@ -9,6 +10,7 @@
 typedef struct
 {
     wchar_t *currentSectionName;
+    int currentSectionDeclareEndIndex;
 
     IniEntry *currentSectionIniEntries;
     int currentSectionNumberOfEntries;
@@ -17,6 +19,8 @@ typedef struct
     IniSection *iniSections;
     int numberOfSections;
     int iniSectionsCapacity;
+
+    int currentContentBufferIndex;
 } IniReadContext;
 
 #define ACCEPTABLE_TRUE_VALUE_COUNT 9
@@ -411,6 +415,11 @@ int FindUnquotedValueEnd(int currentIndex, wchar_t *buffer, int lineLength)
 
 BOOL FinaliseCurrentSection(IniReadContext *ctx, BOOL allocateNewAreas)
 {
+    if (ctx->currentSectionName == NULL)
+    {
+        return TRUE;
+    }
+
     if (ctx->numberOfSections >= ctx->iniSectionsCapacity)
     {
         int newCapacity = ctx->iniSectionsCapacity == 0 ? 8
@@ -431,9 +440,12 @@ BOOL FinaliseCurrentSection(IniReadContext *ctx, BOOL allocateNewAreas)
         ctx->iniSectionsCapacity = newCapacity;
     }
 
-    ctx->iniSections[ctx->numberOfSections].sectionName     = ctx->currentSectionName;
-    ctx->iniSections[ctx->numberOfSections].iniEntries      = ctx->currentSectionIniEntries;
-    ctx->iniSections[ctx->numberOfSections].numberOfEntries = ctx->currentSectionNumberOfEntries;
+    ctx->iniSections[ctx->numberOfSections].sectionName            = ctx->currentSectionName;
+    ctx->iniSections[ctx->numberOfSections].iniEntries             = ctx->currentSectionIniEntries;
+    ctx->iniSections[ctx->numberOfSections].numberOfEntries        = ctx->currentSectionNumberOfEntries;
+    ctx->iniSections[ctx->numberOfSections].sectionDeclareEndIndex = ctx->currentSectionDeclareEndIndex;
+    
+    printf("%d\n", ctx->currentSectionDeclareEndIndex);
 
     (ctx->numberOfSections) ++;
 
@@ -564,7 +576,8 @@ BOOL ProcessSectionLine(int startIndex, wchar_t *buffer, int lineLength, IniRead
         return FALSE;
     }
 
-    ctx->currentSectionName = sectionName;
+    ctx->currentSectionName            = sectionName;
+    ctx->currentSectionDeclareEndIndex = ctx->currentContentBufferIndex + lineLength + 1;
 
     return TRUE;
 }
@@ -800,6 +813,9 @@ BOOL ProcessLines(wchar_t *contentBuffer, IniReadContext *ctx)
         int lineLength = (int) (current - lineStart);
         if (lineLength != 0)
         {
+            int contentBufferIndex = lineStart - contentBuffer;
+            ctx->currentContentBufferIndex = contentBufferIndex;
+
             if (!ProcessLine(lineStart, lineLength, ctx))
             {
                 return FALSE;

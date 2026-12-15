@@ -113,6 +113,8 @@ BEGIN
     IDS_INI_ERROR_READ_MSG                "Ini Error while reading %ls: %d"
     IDS_FAILED_TO_CREATE_FONT_MSG         "Failed to create a font: %d."
     IDS_INI_ERROR_WRITE_MSG               "Ini Error while writing %ls: %d"
+    IDS_FAILED_TO_LOAD_DLL_MSG            "Failed to load DLL %ls: %d"
+    IDS_DLL_ERROR_TITLE                   "DLL Error"
 END
 
 VS_VERSION_INFO VERSIONINFO

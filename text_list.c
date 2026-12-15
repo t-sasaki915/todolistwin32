@@ -353,7 +353,7 @@ void DeleteTextListEntry(HWND hwnd, int uniqueId)
     InvalidateRect(hwnd, NULL, TRUE);
 }
 
-LRESULT TextListWndProc(HWND hwnd, UINT wMsg, WPARAM wParam, LPARAM lParam)
+LRESULT CALLBACK TextListWndProc(HWND hwnd, UINT wMsg, WPARAM wParam, LPARAM lParam)
 {
     switch (wMsg)
     {
