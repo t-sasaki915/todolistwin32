@@ -19,7 +19,7 @@ typedef struct
 
     int numberOfEntries;
 
-    int sectionDeclareEndIndex;
+    int sectionStartIndex;
 } IniSection;
 
 typedef struct

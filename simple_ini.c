@@ -1,6 +1,5 @@
 #include "simple_ini.h"
 
-#include <stdio.h>
 #include <windows.h>
 #include <wchar.h>
 
@@ -9,8 +8,14 @@
 
 typedef struct
 {
+    wchar_t *lineStartPtr;
+    int lineLength;
+} LineEntry;
+
+typedef struct
+{
     wchar_t *currentSectionName;
-    int currentSectionDeclareEndIndex;
+    int currentSectionStartIndex;
 
     IniEntry *currentSectionIniEntries;
     int currentSectionNumberOfEntries;
@@ -20,7 +25,7 @@ typedef struct
     int numberOfSections;
     int iniSectionsCapacity;
 
-    int currentContentBufferIndex;
+    wchar_t *contentBuffer;
 } IniReadContext;
 
 #define ACCEPTABLE_TRUE_VALUE_COUNT 9
@@ -440,18 +445,17 @@ BOOL FinaliseCurrentSection(IniReadContext *ctx, BOOL allocateNewAreas)
         ctx->iniSectionsCapacity = newCapacity;
     }
 
-    ctx->iniSections[ctx->numberOfSections].sectionName            = ctx->currentSectionName;
-    ctx->iniSections[ctx->numberOfSections].iniEntries             = ctx->currentSectionIniEntries;
-    ctx->iniSections[ctx->numberOfSections].numberOfEntries        = ctx->currentSectionNumberOfEntries;
-    ctx->iniSections[ctx->numberOfSections].sectionDeclareEndIndex = ctx->currentSectionDeclareEndIndex;
+    ctx->iniSections[ctx->numberOfSections].sectionName       = ctx->currentSectionName;
+    ctx->iniSections[ctx->numberOfSections].iniEntries        = ctx->currentSectionIniEntries;
+    ctx->iniSections[ctx->numberOfSections].numberOfEntries   = ctx->currentSectionNumberOfEntries;
+    ctx->iniSections[ctx->numberOfSections].sectionStartIndex = ctx->currentSectionStartIndex;
     
-    printf("%d\n", ctx->currentSectionDeclareEndIndex);
-
     (ctx->numberOfSections) ++;
 
     ctx->currentSectionName            = NULL;
     ctx->currentSectionIniEntries      = NULL;
     ctx->currentSectionNumberOfEntries = 0;
+    ctx->currentSectionStartIndex      = 0;
 
     if (allocateNewAreas)
     {
@@ -576,8 +580,8 @@ BOOL ProcessSectionLine(int startIndex, wchar_t *buffer, int lineLength, IniRead
         return FALSE;
     }
 
-    ctx->currentSectionName            = sectionName;
-    ctx->currentSectionDeclareEndIndex = ctx->currentContentBufferIndex + lineLength + 1;
+    ctx->currentSectionName       = sectionName;
+    ctx->currentSectionStartIndex = buffer - ctx->contentBuffer;
 
     return TRUE;
 }
@@ -797,10 +801,40 @@ BOOL ProcessLine(wchar_t *buffer, int lineLength, IniReadContext *ctx)
     }
 }
 
+int CountReturnCharacters(wchar_t *contentBuffer)
+{
+    int count = 0;
+
+    for (int i = 0; i < (int) wcslen(contentBuffer); i ++)
+    {
+        if (contentBuffer[i] == L'\n' || contentBuffer[i] == L'\r')
+        {
+            count ++;
+        }
+    }
+
+    return count;
+}
+
 BOOL ProcessLines(wchar_t *contentBuffer, IniReadContext *ctx)
 {
     wchar_t *lineStart = contentBuffer;
     wchar_t *current = contentBuffer;
+
+    ctx->contentBuffer = contentBuffer;
+
+    LineEntry *lineEntries = calloc(
+        CountReturnCharacters(contentBuffer) + 1,
+        sizeof(LineEntry)
+    );
+    if (lineEntries == NULL)
+    {
+        g_lastIniError = INI_ERROR_CANNOT_ALLOCATE_MEMORY;
+
+        return FALSE;
+    }
+
+    int lineEntryCount = 0;
 
     while (*current != L'\0')
     {
@@ -813,13 +847,10 @@ BOOL ProcessLines(wchar_t *contentBuffer, IniReadContext *ctx)
         int lineLength = (int) (current - lineStart);
         if (lineLength != 0)
         {
-            int contentBufferIndex = lineStart - contentBuffer;
-            ctx->currentContentBufferIndex = contentBufferIndex;
+            lineEntries[lineEntryCount].lineStartPtr = lineStart;
+            lineEntries[lineEntryCount].lineLength   = lineLength;
 
-            if (!ProcessLine(lineStart, lineLength, ctx))
-            {
-                return FALSE;
-            }
+            lineEntryCount ++;
         }
 
         if (current[0] == L'\r' && current[1] == L'\n')
@@ -837,11 +868,25 @@ BOOL ProcessLines(wchar_t *contentBuffer, IniReadContext *ctx)
     int lineLength = (int) (current - lineStart);
     if (lineLength != 0)
     {
-        if (!ProcessLine(lineStart, lineLength, ctx))
+        lineEntries[lineEntryCount].lineStartPtr = lineStart;
+        lineEntries[lineEntryCount].lineLength   = lineLength;
+
+        lineEntryCount ++;
+    }
+
+    for (int i = 0; i < lineEntryCount; i ++)
+    {
+        LineEntry entry = lineEntries[i];
+
+        if (!ProcessLine(entry.lineStartPtr, entry.lineLength, ctx))
         {
+            free(lineEntries);
+
             return FALSE;
         }
     }
+
+    free(lineEntries);
 
     return TRUE;
 }
@@ -906,7 +951,7 @@ BOOL ReadIniFile(const wchar_t *filePath, IniFile *iniFile)
     return result;
 }
 
-BOOL GetStringFromIni(IniFile *iniFile, wchar_t *sectionName, wchar_t *keyName, wchar_t **resultPtr)
+BOOL GetStringFromIniInternal(IniFile *iniFile, wchar_t *sectionName, wchar_t *keyName, wchar_t **resultPtr, int *sectionIndexPtr)
 {
     for (int i = 0; i < iniFile->numberOfSections; i ++)
     {
@@ -914,10 +959,15 @@ BOOL GetStringFromIni(IniFile *iniFile, wchar_t *sectionName, wchar_t *keyName, 
 
         if (wcscmp(iniSection.sectionName, sectionName) == 0)
         {
+            if (sectionIndexPtr != NULL)
+            {
+                *sectionIndexPtr = i;
+            }
+
             for (int j = 0; j < iniSection.numberOfEntries; j ++)
             {
                 IniEntry iniEntry = iniSection.iniEntries[j];
-                
+
                 if (wcscmp(iniEntry.key, keyName) == 0)
                 {
                     if (wcslen(iniEntry.value) == 0)
@@ -927,7 +977,10 @@ BOOL GetStringFromIni(IniFile *iniFile, wchar_t *sectionName, wchar_t *keyName, 
                         return FALSE;
                     }
 
-                    *resultPtr = iniEntry.value;
+                    if (resultPtr != NULL)
+                    {
+                        *resultPtr = iniEntry.value;
+                    }
 
                     return TRUE;
                 }
@@ -942,6 +995,17 @@ BOOL GetStringFromIni(IniFile *iniFile, wchar_t *sectionName, wchar_t *keyName, 
     g_lastIniError = INI_ERROR_SECTION_NOT_FOUND;
 
     return FALSE;
+}
+
+BOOL GetStringFromIni(IniFile *iniFile, wchar_t *sectionName, wchar_t *keyName, wchar_t **resultPtr)
+{
+    return GetStringFromIniInternal(
+        iniFile,
+        sectionName,
+        keyName,
+        resultPtr,
+        NULL
+    );
 }
 
 BOOL GetBoolFromIni(IniFile *iniFile, wchar_t *sectionName, wchar_t *keyName, BOOL *resultPtr)
@@ -1141,6 +1205,98 @@ BOOL AppendNewSection(wchar_t *contentBuffer, wchar_t *section, wchar_t *key, wc
     return TRUE;
 }
 
+BOOL AppendNewEntry(IniFile *iniFile, int iniSectionIndex, wchar_t *contentBuffer, wchar_t *key, wchar_t *value, wchar_t **resultBufferPtr)
+{
+    int oldContentLength = wcslen(contentBuffer);
+
+    BOOL isLastSection = iniSectionIndex >= iniFile->numberOfSections - 1;
+
+    int newEntryStartIndex = -1;
+    if (!isLastSection)
+    {
+        newEntryStartIndex = iniFile->iniSections[iniSectionIndex + 1].sectionStartIndex;
+    }
+
+    // Key + '=' + Value + '\n' + '\n'
+    int newEntryLength = wcslen(key) + wcslen(value) + 3;
+    if (isLastSection)
+    {
+        // '\n' + Key + '=' + Value
+        newEntryLength -= 1;
+    }
+
+    int newContentLength = oldContentLength + newEntryLength;
+
+    wchar_t *newEntry = calloc(newEntryLength + 1, sizeof(wchar_t));
+    if (newEntry == NULL)
+    {
+        g_lastIniError = INI_ERROR_CANNOT_ALLOCATE_MEMORY;
+
+        return FALSE;
+    }
+
+    swprintf(
+        newEntry,
+        newEntryLength + 1,
+        isLastSection ? L"\n%ls=%ls" : L"%ls=%ls\n\n",
+        key,
+        value
+    );
+
+    wchar_t *resultBuffer = calloc(newContentLength + 1, sizeof(wchar_t));
+    if (resultBuffer == NULL)
+    {
+        g_lastIniError = INI_ERROR_CANNOT_ALLOCATE_MEMORY;
+
+        free(newEntry);
+
+        return FALSE;
+    }
+
+    if (!isLastSection)
+    {
+        memcpy(
+            resultBuffer,
+            contentBuffer,
+            newEntryStartIndex * sizeof(wchar_t)
+        );
+
+        memcpy(
+            &(resultBuffer[newEntryStartIndex]),
+            newEntry,
+            newEntryLength * sizeof(wchar_t)
+        );
+
+        memcpy(
+            &(resultBuffer[newEntryStartIndex + newEntryLength]),
+            &(contentBuffer[newEntryStartIndex]),
+            (oldContentLength - newEntryStartIndex) * sizeof(wchar_t)
+        );
+    }
+    else
+    {
+        memcpy(
+            resultBuffer,
+            contentBuffer,
+            oldContentLength * sizeof(wchar_t)
+        );
+
+        memcpy(
+            &(resultBuffer[oldContentLength]),
+            newEntry,
+            newEntryLength * sizeof(wchar_t)
+        );
+    }
+
+    resultBuffer[newContentLength] = L'\0';
+
+    free(newEntry);
+
+    *resultBufferPtr = resultBuffer;
+
+    return TRUE;
+}
+
 BOOL WriteIniValueWchar(wchar_t *contentBuffer, wchar_t *section, wchar_t *key, wchar_t *value, wchar_t **resultBufferPtr)
 {
     IniFile iniFile = {0};
@@ -1149,8 +1305,14 @@ BOOL WriteIniValueWchar(wchar_t *contentBuffer, wchar_t *section, wchar_t *key, 
         return FALSE;
     }
 
-    wchar_t *currentValue;
-    BOOL valueExists = GetStringFromIni(&iniFile, section, key, &currentValue);
+    int iniSectionIndex;
+    BOOL valueExists = GetStringFromIniInternal(
+        &iniFile,
+        section,
+        key,
+        NULL,
+        &iniSectionIndex
+    );
     IniError lastError = GetLastIniError();
 
     if (valueExists || (!valueExists && lastError == INI_ERROR_EMPTY_VALUE))
@@ -1172,13 +1334,14 @@ BOOL WriteIniValueWchar(wchar_t *contentBuffer, wchar_t *section, wchar_t *key, 
     {
         g_lastIniError = INI_ERROR_NO_ERROR;
 
-        MessageBoxW(NULL, L"Key not found", L"", MB_OK);
+        if (!AppendNewEntry(&iniFile, iniSectionIndex, contentBuffer, key, value, resultBufferPtr))
+        {
+            goto Failed;
+        }
     }
     else
     {
-        FreeIniFile(&iniFile);
-
-        return FALSE;
+        goto Failed;
     }
 
     FreeIniFile(&iniFile);
