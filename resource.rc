@@ -26,7 +26,7 @@ BEGIN
     LTEXT           "Simple Task List",IDC_TEXTABOUT1,33,17,54,8
     LTEXT           "A Win32 implementation of COMP16321 Week 7 Lab Application.",IDC_TEXTABOUT2,33,30,216,8
     LTEXT           "Toma Sasaki",IDC_TEXTABOUT3,33,51,43,8
-    LTEXT           "https://github.com/t-sasaki915/todolistwin32",IDC_TEXTABOUT4,33,64,170,8
+    LTEXT           "https://github.com/t-sasaki915/todolistwin32",IDC_TEXTABOUT4,33,64,145,8
 END
 
 IDD_FRIENDLYNAMECHANGEDIALOG DIALOGEX 0, 0, 232, 47
